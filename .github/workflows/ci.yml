@@ -71,7 +71,8 @@ jobs:
         run: |
           helm repo add traefik https://traefik.github.io/charts
           helm repo update
-          helm upgrade --install traefik traefik/traefik --namespace ingress --create-namespace --set ingressClass.enabled=false --wait --timeout 5m
+          helm upgrade --install traefik traefik/traefik --namespace ingress --create-namespace \
+            --set ingressClass.enabled=false --set service.spec.type=ClusterIP --wait --timeout 5m
       - name: Start biletado
         run: |
           mkdir -p artifacts/cluster
@@ -102,12 +103,16 @@ jobs:
         if: always()
         run: |
           mkdir -p artifacts/cluster
-          kubectl get pods -A -o wide > artifacts/cluster/pods.txt
-          kubectl get events -n biletado --sort-by=.lastTimestamp > artifacts/cluster/events.txt
-          kubectl logs -n biletado deployment/reservations --all-containers > artifacts/cluster/reservations.log 2>&1 || true
-          kubectl logs -n biletado deployment/assets --all-containers > artifacts/cluster/assets.log 2>&1 || true
-          kubectl logs -n biletado deployment/keycloak --all-containers > artifacts/cluster/keycloak.log 2>&1 || true
-          kubectl describe deployment/reservations -n biletado > artifacts/cluster/deployment.txt
+          kubectl get pods -A -o wide > artifacts/cluster/pods.txt 2>&1 || true
+          kubectl get events -A --sort-by=.lastTimestamp > artifacts/cluster/events.txt 2>&1 || true
+          kubectl get services -n ingress -o wide > artifacts/cluster/ingress-services.txt 2>&1 || true
+          kubectl logs -n ingress deployment/traefik --all-containers > artifacts/cluster/traefik.log 2>&1 || true
+          if kubectl get namespace biletado >/dev/null 2>&1; then
+            kubectl logs -n biletado deployment/reservations --all-containers > artifacts/cluster/reservations.log 2>&1 || true
+            kubectl logs -n biletado deployment/assets --all-containers > artifacts/cluster/assets.log 2>&1 || true
+            kubectl logs -n biletado deployment/keycloak --all-containers > artifacts/cluster/keycloak.log 2>&1 || true
+            kubectl describe deployment/reservations -n biletado > artifacts/cluster/deployment.txt 2>&1 || true
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
