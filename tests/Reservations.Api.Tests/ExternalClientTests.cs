@@ -2,6 +2,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Tokens;
 using Xunit;
@@ -23,7 +24,7 @@ public sealed class ExternalClientTests
             return new HttpResponseMessage(status);
         });
         using var http = new HttpClient(handler) { BaseAddress = new Uri("http://assets/api/v3/assets/") };
-        var client = new AssetsClient(http);
+        var client = new AssetsClient(http, NullLogger<AssetsClient>.Instance);
         if (expectedError is not null)
         {
             var error = await Assert.ThrowsAsync<ApiException>(() => client.RequireRoomAsync(room, CancellationToken.None));
@@ -52,7 +53,7 @@ public sealed class ExternalClientTests
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
         });
         using var http = new HttpClient(handler) { BaseAddress = new Uri("http://assets/api/v3/assets/") };
-        Assert.Equal(expected, await new AssetsClient(http).IsLiveAsync(CancellationToken.None));
+        Assert.Equal(expected, await new AssetsClient(http, NullLogger<AssetsClient>.Instance).IsLiveAsync(CancellationToken.None));
     }
 
     [Fact]

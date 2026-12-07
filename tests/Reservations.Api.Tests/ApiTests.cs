@@ -29,6 +29,19 @@ public sealed class ApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
         Assert.Equal(expected, new NpgsqlConnectionStringBuilder(dataSource.ConnectionString).MaxAutoPrepare);
     }
 
+    [Fact]
+    public async Task LivenessSucceedsWithoutDatabaseWhenInitializationIsDisabled()
+    {
+        using var configuredFactory = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Database:Initialize", "false");
+            builder.UseSetting("ConnectionStrings:Reservations", "Host=127.0.0.1;Port=1;Database=unused_test;Username=test;Timeout=1");
+        });
+        using var client = configuredFactory.CreateClient();
+        using var response = await client.GetAsync($"{Root}/health/live");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
     [Theory]
     [InlineData("/status")]
     [InlineData("/health/live")]
@@ -158,6 +171,22 @@ public sealed class ApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
         Assert.Equal(HttpStatusCode.OK, restored.StatusCode);
         using var permanent = await client.DeleteAsync($"{path}?permanent=true");
         Assert.Equal(HttpStatusCode.NoContent, permanent.StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task PutCreatesMissingReservationOnlyWithoutIfMatch()
+    {
+        using var client = AuthenticatedClient();
+        var path = $"{Root}/reservations/{Guid.NewGuid()}";
+        var payload = Payload(Guid.NewGuid());
+
+        using var conditional = new HttpRequestMessage(HttpMethod.Put, path) { Content = JsonContent.Create(payload) };
+        conditional.Headers.IfMatch.Add(EntityTagHeaderValue.Any);
+        using var rejected = await client.SendAsync(conditional);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, rejected.StatusCode);
+
+        using var created = await client.PutAsJsonAsync(path, payload);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
     }
 
     [PostgresFact]

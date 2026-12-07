@@ -9,7 +9,7 @@ public interface IAssetsClient
     Task<bool> IsLiveAsync(CancellationToken cancellationToken);
 }
 
-public sealed class AssetsClient(HttpClient httpClient) : IAssetsClient
+public sealed class AssetsClient(HttpClient httpClient, ILogger<AssetsClient> logger) : IAssetsClient
 {
     public async Task RequireRoomAsync(Guid roomId, CancellationToken cancellationToken)
     {
@@ -22,12 +22,14 @@ public sealed class AssetsClient(HttpClient httpClient) : IAssetsClient
             }
             response.EnsureSuccessStatusCode();
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException exception)
         {
+            logger.LogWarning(exception, "Assets room lookup failed for {RoomId} (upstream status: {UpstreamStatusCode}).", roomId, exception.StatusCode);
             throw new ApiException(503, "room_not_found", "The assets service is unavailable.");
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
         {
+            logger.LogWarning(exception, "Assets room lookup timed out for {RoomId}.", roomId);
             throw new ApiException(503, "room_not_found", "The assets service timed out.");
         }
     }

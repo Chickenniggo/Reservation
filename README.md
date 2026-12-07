@@ -22,8 +22,10 @@ The assignment uses reservations API **4.0.0**. Public endpoints are read-only; 
 - `scripts`: Verification and submission packaging.
 
 Dates are calendar dates. Intervals are half-open: adjacent bookings do not conflict. List filters use `from < before` and `to > after`; equal boundary dates are excluded.
+The v4 list endpoints return all matching reservations without pagination. Use filters to narrow large results.
 Public reads never expose deleted records. Protected reads can include them with `include_deleted=true`.
-PUT creates missing IDs, replaces active reservations or restores deleted ones with explicit `deleted_at: null`.
+PUT creates missing IDs when no `If-Match` is sent, replaces active reservations or restores deleted ones with explicit `deleted_at: null`.
+`If-Match: *` requires an existing reservation; a missing ID returns `412 Precondition Failed`.
 DELETE soft-deletes by default; `permanent=true` removes the record. ETags change on every modification.
 PostgreSQL exclusion constraints prevent concurrent overlapping active reservations. Transactions and advisory locks serialize changes and If-Match checks for the same ID.
 All request-controlled SQL values are parameters. Room existence is checked only over HTTP, never against the assets database.
@@ -33,7 +35,7 @@ All request-controlled SQL values are parameters. Room existence is checked only
 - .NET SDK 8 or a newer SDK supporting `net8.0`; .NET 8 runtime for local execution.
 - PostgreSQL 17, or the database in the supplied environment.
 - Complete deployment additionally needs Docker/Podman, kind, kubectl and a running container engine.
-- The assignment stays on .NET 8. Its support ends in November 2026; this setup is intended for the course environment.
+- The assignment stays on .NET 8. Microsoft support ended in November 2026; this setup is intended for the course environment.
 
 ## Deploy in the supplied environment
 
@@ -110,6 +112,7 @@ Microsoft's configuration manager caches/refreshes signing keys. No signing secr
 The overlay separates the public issuer `http://localhost:9090/auth/realms/biletado` from key retrieval through internal `http://keycloak/...`.
 For another hostname adjust issuer/authority and browser origins. Use HTTPS outside the local environment.
 Writes log operation, object type, object ID and JWT subject. Tokens/request bodies are not logged.
+An Assets room lookup returns `400 room_not_found` for a missing room and `503` for an unavailable Assets service. The latter also logs a warning distinguishing upstream errors from timeouts.
 Liveness is dependency-independent. Readiness checks the reservations table and assets `GET /api/v3/assets/health/live` returning `live: true`.
 
 ## Verification and CI
@@ -144,9 +147,11 @@ GHCR packages may initially be private; their visibility must be set separately 
 `scripts/prepare-httpyac.cjs` ensures the upstream test harness includes the v4 URL and v4 schema directory, adding missing entries only;
 it does not alter the test assertions. The API contract and test revision are linked above.
 
-Verified on 2026-11-09 for commit `82de638`: 42 own tests without skips and 895 official v4 assertions passed.
+The first review round led to updated submission instructions, tests for startup without PostgreSQL and conditional PUT, clearer Assets failure logs, and CI port-forward cleanup.
+
+The [published submission baseline](https://github.com/Chickenniggo/Reservation/actions/runs/42612291313) is commit `20dc9c0`: 56 own tests without skips and 895 official v4 assertions passed.
 The container ran as non-root without an SDK; the supplied environment started successfully with real Keycloak, assets and PostgreSQL.
-The [Actions run](https://github.com/Chickenniggo/Reservation/actions/runs/42602282595) also published the image to GHCR. Anonymous image access was checked.
+The image for that run is `ghcr.io/chickenniggo/reservation:20dc9c0ef8226072417df2b829ead45fce270dcd`.
 
 ## Submission
 
@@ -154,10 +159,20 @@ The [Actions run](https://github.com/Chickenniggo/Reservation/actions/runs/42602
 ./scripts/package.ps1
 ```
 
-Output: `abgabe/programmentwurf.zip`. The already submitted questionnaire is kept unchanged.
-The archive contains source, lockfiles, tests, configuration, container/deployment files, documentation, license and downloaded test reports if present (`integration.trx`, `httpyac.xml`).
-It excludes build output, local secrets, the assignment PDF and previous archives.
-For an OCI image archive: `podman save --format oci-archive -o reservations-api.tar reservations-api:local`.
+Submit two files separately:
 
-For submission, use a successful Actions run, include its test reports, and regenerate the source archive.
-The container image must be accessible to the examiner, either through public GHCR visibility or an OCI archive.
+1. `abgabe/programmentwurf.zip`: source, lockfiles, tests, deployment, documentation, license and test reports (`integration.trx`, `httpyac.xml`). The script excludes build output, local secrets, PDFs and previous archives, and leaves the questionnaire unchanged.
+2. `abgabe/reservations-api-20dc9c0.oci.tar`: the Linux `amd64` image for the published baseline. Keep the TAR separate from the ZIP; the GHCR reference above is an additional way to access the same revision.
+
+For a new submission, use a successful Actions run for the exact commit being submitted. Copy its reports to `artifacts/test-results/integration.trx` and `artifacts/cluster/httpyac.xml` before running the packaging script from that checkout. Export the matching GHCR image with `podman save --format oci-archive`. Do not commit new archive files to Git.
+
+On a Linux `amd64` host, load and smoke-test the existing TAR before uploading it. If Docker cannot load OCI archives, use `podman load -i` and replace `docker` with `podman` below. Use the image name printed by the load command if it differs.
+
+```bash
+docker load -i abgabe/reservations-api-20dc9c0.oci.tar
+docker run --pull=never --rm -d --name reservations-smoke -p 127.0.0.1:18080:8080 -e Database__Initialize=false ghcr.io/chickenniggo/reservation:20dc9c0
+curl --fail --retry 10 --retry-connrefused http://127.0.0.1:18080/api/v4/reservations/health/live
+docker stop reservations-smoke
+```
+
+This checks the imported image and its startup, not readiness or the full Biletado integration.
